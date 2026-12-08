@@ -85,6 +85,8 @@
     exportIncludeProfile: true,
     exportIncludeDelta: true,
     warmupExpanded: true,
+    focusedExId: null,
+    openNoteExIds: {},
     deferredInstallPrompt: null,
     wakeLock: null,
     wakeLockWanted: false
@@ -635,6 +637,8 @@
     };
 
     ui.warmupExpanded = true;
+    ui.focusedExId = day.exercises[0] ? day.exercises[0].id : null;
+    ui.openNoteExIds = {};
     ui.tab = 'workout';
     saveState();
     render();
@@ -700,7 +704,21 @@
 
     const setCount = aw.exercises[exId].length;
     const targetSets = getTargetSets(ex, aw.week);
-    showToast(`Logged ${ex.shortName} · Set ${setCount}/${targetSets}`);
+    delete ui.openNoteExIds[exId];
+
+    // Auto-advance focus to next incomplete exercise when hitting target sets
+    if (setCount === targetSets) {
+      const day = getDayById(aw.dayId);
+      const nextEx = day.exercises.find(e => e.id !== exId && ((aw.exercises[e.id] || []).length < getTargetSets(e, aw.week)));
+      if (nextEx) {
+        ui.focusedExId = nextEx.id;
+        showToast(`${ex.shortName} done (${setCount}/${targetSets}) → Next: ${nextEx.shortName}`);
+      } else {
+        showToast(`Logged ${ex.shortName} · Set ${setCount}/${targetSets}`);
+      }
+    } else {
+      showToast(`Logged ${ex.shortName} · Set ${setCount}/${targetSets}`);
+    }
 
     if (state.settings.autoRest) {
       startRestTimer(ex.restSec, true);
@@ -1090,10 +1108,12 @@
     const activeDay = active ? getDayById(active.dayId) : null;
     const activeSetsDone = active ? Object.values(active.exercises).reduce((a, b) => a + b.length, 0) : 0;
 
+    const weekPct = Math.round((completedThisWeek / 4) * 100);
+
     return `
       ${active ? `
-        <section class="card" style="border-color:var(--accent)">
-          <div class="card-header" style="margin-bottom:8px">
+        <section class="card card-active-banner">
+          <div class="card-header" style="margin-bottom:10px">
             <div>
               <div class="section-kicker" style="color:var(--accent)">Workout In Progress</div>
               <h2 class="h2">W${active.week} · ${escapeHtml(activeDay.title)} (${activeSetsDone} sets)</h2>
@@ -1112,7 +1132,17 @@
             <div class="section-kicker">6-Week Strength Block</div>
             <h1 class="h1">Week ${wk.num} · ${escapeHtml(wk.phase)}</h1>
           </div>
-          <span class="tag tag-chalk tabular">${completedThisWeek}/4 wk · ${totalDone}/24</span>
+          <span class="tag tag-chalk tabular">${totalDone}/24 total</span>
+        </div>
+
+        <div class="cycle-meter">
+          <div class="cycle-meter-head">
+            <span>Week ${wk.num} completion</span>
+            <span class="tabular" style="color:var(--chalk)">${completedThisWeek} / 4 sessions</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill ${completedThisWeek >= 4 ? 'done' : ''}" style="width:${weekPct}%"></div>
+          </div>
         </div>
 
         <div class="week-strip" role="group" aria-label="Select cycle week">
@@ -1228,22 +1258,47 @@
 
     const totalTargetSets = day.exercises.reduce((acc, ex) => acc + getTargetSets(ex, aw.week), 0);
     const totalLoggedSets = Object.values(aw.exercises).reduce((acc, arr) => acc + arr.length, 0);
+    const workoutPct = totalTargetSets > 0 ? Math.min(100, Math.round((totalLoggedSets / totalTargetSets) * 100)) : 0;
+
+    if (!ui.focusedExId || !day.exercises.some(e => e.id === ui.focusedExId)) {
+      const firstIncomplete = day.exercises.find(e => (aw.exercises[e.id] || []).length < getTargetSets(e, aw.week));
+      ui.focusedExId = (firstIncomplete || day.exercises[0]).id;
+    }
 
     return `
       <!-- Active Session Header -->
-      <section class="card ${wk.isDeload ? 'card-deload' : ''}" style="padding:13px 14px">
+      <section class="card ${wk.isDeload ? 'card-deload' : 'card-hero'}" style="padding:14px 15px">
         <div class="card-header" style="margin-bottom:6px">
           <div>
             <div class="section-kicker">W${aw.week} · ${escapeHtml(wk.phase)} · ${formatDateFull(aw.date)}</div>
             <h1 class="h1">${escapeHtml(day.weekdayShort)} · ${escapeHtml(day.title)}</h1>
           </div>
-          <span class="ex-count-badge ${totalLoggedSets >= totalTargetSets ? 'done' : ''}">${totalLoggedSets} / ${totalTargetSets}</span>
+          <span class="ex-count-badge ${totalLoggedSets >= totalTargetSets ? 'done' : ''}">${totalLoggedSets}/${totalTargetSets}</span>
+        </div>
+        <div class="meter-track" style="margin:8px 0">
+          <div class="meter-fill ${totalLoggedSets >= totalTargetSets ? 'done' : ''}" style="width:${workoutPct}%"></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
           <span class="muted">${escapeHtml(day.subtitle)}</span>
-          <button type="button" class="btn-ghost" style="color:#fca5a5" data-discard-workout>Discard</button>
+          <button type="button" class="btn-ghost" style="color:#fca5a5;min-height:30px;padding:0 6px" data-discard-workout>Discard</button>
         </div>
       </section>
+
+      <!-- Quick Exercise Focus Switcher -->
+      <div class="ex-rail" role="tablist" aria-label="Jump to exercise">
+        ${day.exercises.map((ex, i) => {
+          const sLen = (aw.exercises[ex.id] || []).length;
+          const tSets = getTargetSets(ex, aw.week);
+          const isFocused = ui.focusedExId === ex.id;
+          const isDone = sLen >= tSets;
+          return `
+            <button type="button" class="ex-rail-btn ${isFocused ? 'focused' : ''} ${isDone ? 'done' : ''}" data-focus-ex="${ex.id}">
+              <span class="ex-rail-num">EX 0${i + 1}</span>
+              <span class="ex-rail-ratio">${sLen}/${tSets}${isDone ? ' ✓' : ''}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
 
       <!-- Mandatory 5-Min Warm-Up Checklist -->
       <section class="card warmup-card">
@@ -1342,13 +1397,17 @@
     const splitLR = Boolean(ex.unilateral && draft.splitLR);
     const isSwHere = sw.exId === ex.id && sw.phase !== 'idle';
 
+    const isFocused = ui.focusedExId === ex.id;
+    const progressPct = targetSets > 0 ? Math.min(100, Math.round((sets.length / targetSets) * 100)) : 0;
+    const noteOpen = Boolean(ui.openNoteExIds[ex.id] || (draft.note && draft.note.length > 0));
+
     let prevHtml = '';
     if (prev) {
       const prevLevs = [...new Set(prev.sets.map(s => s.leverage).filter(Boolean))].join(' → ');
       const prevVals = prev.sets.map(s => formatSetValue(s, ex)).join(', ');
       const avgRir = (prev.sets.reduce((a, s) => a + Number(s.rir), 0) / prev.sets.length).toFixed(1);
       prevHtml = `
-        <div class="prev-box">
+        <div class="prev-box ${readyUp ? 'ready-up' : ''}">
           <div class="prev-box-head">
             <span>Last · W${prev.session.week} (${formatDateShort(prev.session.date)})</span>
             <span>${escapeHtml(prevLevs || '—')}</span>
@@ -1366,20 +1425,48 @@
       `;
     }
 
+    const metaLineHtml = `
+      <div class="ex-meta-line">
+        <span class="${wk.isDeload ? 'ex-meta-deload' : ''}">${wk.isDeload ? `DELOAD ${targetSets}× (was ${ex.sets})` : `${targetSets} × ${ex.targetLabel}`}</span>
+        <span class="ex-meta-dot">•</span>
+        <span>Rest ${ex.restLabel}</span>
+        ${ex.unilateral ? `<span class="ex-meta-dot">•</span><span>L / R</span>` : ''}
+      </div>
+    `;
+
+    // Compact collapsed card when not focused (1 tap expands!)
+    if (!isFocused) {
+      return `
+        <article class="card exercise-card collapsed ${isDone ? 'completed' : ''}" id="ex-card-${ex.id}" data-focus-ex="${ex.id}">
+          <div class="ex-top-progress"><div class="ex-top-progress-fill" style="width:${progressPct}%"></div></div>
+          <div class="ex-top">
+            <div class="ex-title-wrap">
+              <span class="ex-index">${String(idx + 1).padStart(2, '0')}</span>
+              <div>
+                <div class="ex-name">${escapeHtml(ex.name)}</div>
+                ${metaLineHtml}
+              </div>
+            </div>
+            <span class="ex-count-badge ${isDone ? 'done' : ''}">${sets.length}/${targetSets}</span>
+          </div>
+          ${sets.length > 0 ? `
+            <div class="collapsed-sets-strip">
+              ${sets.map(st => `<span class="mini-set-pill">${escapeHtml(formatSetValue(st, ex))} · R${st.rir >= 3 ? '3+' : st.rir}</span>`).join('')}
+            </div>
+          ` : ''}
+        </article>
+      `;
+    }
+
     return `
-      <article class="card exercise-card ${isDone ? 'completed' : ''}" id="ex-card-${ex.id}">
+      <article class="card exercise-card focused ${isDone ? 'completed' : ''}" id="ex-card-${ex.id}">
+        <div class="ex-top-progress"><div class="ex-top-progress-fill" style="width:${progressPct}%"></div></div>
         <div class="ex-top">
           <div class="ex-title-wrap">
             <span class="ex-index">${String(idx + 1).padStart(2, '0')}</span>
             <div>
               <div class="ex-name">${escapeHtml(ex.name)}</div>
-              <div class="ex-target-row">
-                <span class="tag ${wk.isDeload ? 'tag-warn' : 'tag-chalk'} tabular">
-                  ${wk.isDeload ? `DELOAD ${targetSets}× (was ${ex.sets})` : `${targetSets} × ${ex.targetLabel}`}
-                </span>
-                <span class="tag tabular">Rest ${ex.restLabel}</span>
-                ${ex.unilateral ? `<span class="tag">L / R</span>` : ''}
-              </div>
+              ${metaLineHtml}
             </div>
           </div>
           <span class="ex-count-badge ${isDone ? 'done' : ''}">${sets.length}/${targetSets}</span>
@@ -1526,11 +1613,17 @@
             </div>
           </div>
 
-          <!-- Optional Set Note -->
-          <input type="text" class="input" style="min-height:40px;font-size:13.5px"
-            data-draft-field="note" data-ex-id="${ex.id}"
-            value="${escapeHtml(draft.note || '')}"
-            placeholder="Quick note (optional: form, grip slip, pause...)">
+          <!-- Optional Set Note (Expandable Pill) -->
+          ${noteOpen ? `
+            <input type="text" class="input" style="min-height:40px;font-size:13.5px"
+              data-draft-field="note" data-ex-id="${ex.id}"
+              value="${escapeHtml(draft.note || '')}"
+              placeholder="Set note (form, grip slip, pause...)">
+          ` : `
+            <div class="note-toggle-row">
+              <button type="button" class="note-pill-btn" data-open-note="${ex.id}">+ Add set note</button>
+            </div>
+          `}
 
           <!-- Log Set CTA -->
           <button type="button" class="btn btn-primary btn-block" data-log-set="${ex.id}">
@@ -1749,32 +1842,46 @@
     });
 
     const polyline = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaPath = coords.length > 1
+      ? `M ${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ` +
+        coords.map(c => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ') +
+        ` L ${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+      : '';
     const midV = Math.round((minV + maxV) / 2);
 
     return `
       <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="${escapeHtml(ex.name)} chart">
+        <defs>
+          <linearGradient id="curveAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#f43f5e" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+
         <!-- Grid -->
-        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#272730" stroke-dasharray="3 3"/>
-        <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="#272730" stroke-dasharray="3 3"/>
-        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#3b3b47"/>
+        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.14)"/>
 
         <!-- Y labels -->
-        <text x="${padL - 6}" y="${padT + 4}" fill="#666675" font-size="10.5" text-anchor="end">${maxV}</text>
-        <text x="${padL - 6}" y="${padT + plotH / 2 + 4}" fill="#666675" font-size="10.5" text-anchor="end">${midV}</text>
-        <text x="${padL - 6}" y="${padT + plotH + 4}" fill="#666675" font-size="10.5" text-anchor="end">${minV}</text>
+        <text x="${padL - 7}" y="${padT + 4}" fill="#636373" font-family="JetBrains Mono, monospace" font-size="10.5" text-anchor="end">${maxV}</text>
+        <text x="${padL - 7}" y="${padT + plotH / 2 + 4}" fill="#636373" font-family="JetBrains Mono, monospace" font-size="10.5" text-anchor="end">${midV}</text>
+        <text x="${padL - 7}" y="${padT + plotH + 4}" fill="#636373" font-family="JetBrains Mono, monospace" font-size="10.5" text-anchor="end">${minV}</text>
 
-        <!-- Line -->
+        <!-- Area + Line -->
+        ${areaPath ? `<path d="${areaPath}" fill="url(#curveAreaGrad)"/>` : ''}
         ${coords.length > 1 ? `<polyline fill="none" stroke="#f43f5e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${polyline}"/>` : ''}
 
         <!-- Points -->
         ${coords.map(c => `
           <g>
+            <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="9" fill="rgba(244,63,94,0.18)"/>
             ${c.levChanged
-              ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5.5" fill="#fafafa" stroke="#f43f5e" stroke-width="2.5"/>`
-              : `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="#f43f5e"/>`}
-            <text x="${c.x.toFixed(1)}" y="${(c.y - 9).toFixed(1)}" fill="#fafafa" font-size="11" font-weight="700" text-anchor="middle">${c.val}${c.unit}</text>
-            <text x="${c.x.toFixed(1)}" y="${H - 16}" fill="${c.levChanged ? '#fda4af' : '#9a9aa8'}" font-size="10.5" font-weight="700" text-anchor="middle">${c.label}${c.levChanged ? '↑' : ''}</text>
-            <text x="${c.x.toFixed(1)}" y="${H - 4}" fill="#666675" font-size="9.5" text-anchor="middle">${c.date}</text>
+              ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5" fill="#fafafa" stroke="#f43f5e" stroke-width="2.5"/>`
+              : `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="#f43f5e" stroke="#09090b" stroke-width="1.5"/>`}
+            <text x="${c.x.toFixed(1)}" y="${(c.y - 11).toFixed(1)}" fill="#fafafa" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" text-anchor="middle">${c.val}${c.unit}</text>
+            <text x="${c.x.toFixed(1)}" y="${H - 16}" fill="${c.levChanged ? '#fda4af' : '#9898a8'}" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" text-anchor="middle">${c.label}${c.levChanged ? '↑' : ''}</text>
+            <text x="${c.x.toFixed(1)}" y="${H - 4}" fill="#636373" font-family="JetBrains Mono, monospace" font-size="9.5" text-anchor="middle">${c.date}</text>
           </g>
         `).join('')}
       </svg>
@@ -2146,6 +2253,31 @@
       ui.tab = 'home';
       render();
       showToast('Workout discarded');
+      return;
+    }
+
+    // Focus / switch active exercise
+    const focusEx = t.closest('[data-focus-ex]');
+    if (focusEx) {
+      const exId = focusEx.dataset.focusEx;
+      if (ui.focusedExId !== exId) {
+        ui.focusedExId = exId;
+        vibrate(12);
+        render();
+        const card = document.getElementById(`ex-card-${exId}`);
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      return;
+    }
+
+    // Open optional set note input
+    const openNote = t.closest('[data-open-note]');
+    if (openNote) {
+      const exId = openNote.dataset.openNote;
+      ui.openNoteExIds[exId] = true;
+      render();
+      const inp = document.querySelector(`input[data-draft-field="note"][data-ex-id="${exId}"]`);
+      if (inp) inp.focus();
       return;
     }
 
