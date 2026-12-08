@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="description" content="Mobile-first 6-week calisthenics strength tracker with stopwatch, rest timer, PR benchmarks, and 1-tap AI export">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CALI 6W">
+  <title>CALI 6W — Calisthenics Strength Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mark">CALI<span>6W</span></span>
+        <span id="headerPhaseBadge" class="phase-pill phase-calibration">W1 · Calibration</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnInstallPwa" class="icon-chip hidden" type="button" title="Install app to home screen">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          <span>Install</span>
+        </button>
+        <button id="btnWakeLock" class="icon-chip" type="button" title="Keep screen awake" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <span id="wakeLockLabel">Awake</span>
+        </button>
+        <button id="btnToggleRestBar" class="icon-chip" type="button" title="Open rest timer">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M10 2h4"/></svg>
+          <span id="topTimerBadge">Rest</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main id="mainContent" class="main-content" role="main"></main>
+
+    <!-- Sticky Rest Timer Bar -->
+    <section id="restTimerBar" class="rest-bar hidden" aria-label="Rest timer">
+      <div class="rest-progress-track">
+        <div id="restProgressFill" class="rest-progress-fill"></div>
+      </div>
+      <div class="rest-bar-top">
+        <div class="rest-time-group">
+          <span class="rest-label" id="restStatusLabel">REST</span>
+          <span class="rest-clock" id="restClockDisplay">03:00</span>
+        </div>
+        <div class="rest-main-controls">
+          <button type="button" class="btn-rest-adj" data-rest-adj="-15">−15s</button>
+          <button type="button" class="btn-rest-adj" data-rest-adj="30">+30s</button>
+          <button type="button" class="btn-rest-toggle" id="btnRestPlayPause">Start</button>
+          <button type="button" class="btn-rest-close" id="btnRestClose" aria-label="Hide timer">✕</button>
+        </div>
+      </div>
+      <div class="rest-presets-row">
+        <button type="button" class="rest-preset" data-rest-set="120">2:00</button>
+        <button type="button" class="rest-preset" data-rest-set="180">3:00</button>
+        <button type="button" class="rest-preset" data-rest-set="240">4:00</button>
+        <label class="rest-auto-toggle">
+          <input type="checkbox" id="chkAutoRest" checked>
+          <span>Auto</span>
+        </label>
+        <button type="button" class="rest-preset rest-sound-btn" id="btnRestSound" title="Sound & vibration">🔊</button>
+      </div>
+    </section>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-btn active" data-tab="home">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+        <span>Today</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="workout">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5 17.5 17.5"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg>
+          <span id="navWorkoutDot" class="live-dot hidden"></span>
+        </span>
+        <span>Train</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="progress">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
+        <span>Progress</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="export">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/><path d="M12 12v6"/></svg>
+        <span>AI Export</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal Sheet -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modalSheet" class="modal-sheet"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./program.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
